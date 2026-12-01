@@ -1,0 +1,49 @@
+name: Import upstream tdesktop
+
+on:
+  push:
+    branches: [dev]
+    paths:
+      - .github/workflows/import-upstream.yml
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  import:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Save patch
+        run: |
+          cp import/topic-search.patch /tmp/topic-search.patch
+          wc -l /tmp/topic-search.patch
+
+      - name: Clone upstream telegramdesktop/tdesktop (dev, full history)
+        run: |
+          git clone --single-branch --branch dev https://github.com/telegramdesktop/tdesktop.git /tmp/src
+          git -C /tmp/src fetch origin master:refs/heads/master || true
+
+      - name: Apply topic search patch on feature branch
+        working-directory: /tmp/src
+        run: |
+          git config user.name crazypeace
+          git config user.email "665889+crazypeace@users.noreply.github.com"
+          git checkout -b feat-search-in-topic-in-new-window
+          git apply /tmp/topic-search.patch
+          git add Telegram/SourceFiles/history/view/history_view_chat_section.cpp
+          git commit -m "Search in topic scope in forum windows without a chats list" -m "Port of forkgram/tdesktop PR #202 (commit 0aa86843) onto telegramdesktop/tdesktop dev. In ChatWidget::searchInChatEmbedded, handle a Dialogs::Key carrying a forum topic first and scope the embedded ComposeSearch with setTopMsgId(topic->rootId()), so searching from a topic opened in a separate window searches that topic instead of the whole peer. Single file, +55 lines, no other changes."
+          git checkout dev
+
+      - name: Push feature branch, tags, then replace dev with upstream dev
+        working-directory: /tmp/src
+        env:
+          TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          git remote add target "https://x-access-token:${TOKEN}@github.com/txc-z/tdesktop-fork.git"
+          git push --force target refs/heads/feat-search-in-topic-in-new-window:refs/heads/feat-search-in-topic-in-new-window
+          git push target 'refs/tags/*:refs/tags/*' || true
+          git push target refs/heads/master:refs/heads/master || true
+          git push --force target refs/heads/dev:refs/heads/dev
